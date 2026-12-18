@@ -3,8 +3,11 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import { viteSingleFile } from 'vite-plugin-singlefile';
 
-export default defineConfig(() => {
+export default defineConfig(({ mode }) => {
+  const isHtmlExport = mode === 'html';
+
   return {
     base: './',
     server: {
@@ -13,6 +16,12 @@ export default defineConfig(() => {
       hmr: false,
       ws: false,
     },
+    build: isHtmlExport
+      ? {
+          outDir: 'docs',
+          emptyOutDir: true,
+        }
+      : undefined,
     plugins: [
       {
         name: 'disable-hmr-client-ws',
@@ -76,6 +85,7 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           globIgnores: ['**/aistudio/**'],
           navigateFallbackDenylist: [/^\/api\//],
@@ -115,6 +125,7 @@ export default defineConfig(() => {
           type: 'module',
         },
       }),
+      ...(isHtmlExport ? [viteSingleFile()] : []),
     ],
     resolve: {
       alias: {
