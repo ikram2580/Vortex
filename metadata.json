@@ -1,0 +1,8 @@
+{
+  "name": "Vortex Predictor",
+  "description": "Advanced AI-powered prediction system for WinGo analysis with real-time trend tracking and probabilistic modeling.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
