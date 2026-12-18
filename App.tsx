@@ -63,7 +63,17 @@ const App: React.FC = () => {
             const raw = localStorage.getItem(HISTORY_STORAGE_KEY);
             if (raw) {
                 const parsed = JSON.parse(raw);
-                if (Array.isArray(parsed)) return parsed.slice(0, 50);
+                if (Array.isArray(parsed)) {
+                    return parsed
+                        .filter(
+                            (item): item is HistoryItem =>
+                                Boolean(item) &&
+                                typeof item.period === 'string' &&
+                                typeof item.prediction === 'string' &&
+                                typeof item.resultStatus === 'string'
+                        )
+                        .slice(0, 50);
+                }
             }
         } catch {
             // Ignore malformed localStorage
@@ -76,7 +86,17 @@ const App: React.FC = () => {
             const raw = localStorage.getItem(DRAW_ARCHIVE_KEY);
             if (raw) {
                 const parsed = JSON.parse(raw);
-                if (Array.isArray(parsed)) return parsed.slice(0, MAX_DRAW_ARCHIVE);
+                if (Array.isArray(parsed)) {
+                    return parsed
+                        .filter(
+                            (d): d is LotteryResult =>
+                                Boolean(d) &&
+                                typeof d.issueNumber === 'string' &&
+                                d.number !== undefined &&
+                                d.number !== null
+                        )
+                        .slice(0, MAX_DRAW_ARCHIVE);
+                }
             }
         } catch {
             // Ignore malformed localStorage
