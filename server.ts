@@ -1,5 +1,6 @@
 import express from 'express';
 import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GoogleGenAI, Type, ThinkingLevel } from '@google/genai';
@@ -287,7 +288,12 @@ async function startServer() {
         }
     });
 
-    if (process.env.NODE_ENV !== 'production') {
+    const distDir = path.resolve(__dirname, 'dist');
+    const hasDistBuild = fsSync.existsSync(path.join(distDir, 'index.html'));
+    const isExplicitDev =
+        process.argv.includes('--dev') || process.env.npm_lifecycle_event === 'dev';
+
+    if (process.env.NODE_ENV !== 'production' && (isExplicitDev || !hasDistBuild)) {
         const { createServer: createViteServer } = await import('vite');
         const vite = await createViteServer({
             server: { middlewareMode: true, hmr: false, ws: false },
@@ -295,7 +301,6 @@ async function startServer() {
         });
         app.use(vite.middlewares);
     } else {
-        const distDir = path.resolve(__dirname, 'dist');
         app.use(express.static(distDir));
         app.get('/{*splat}', (_req, res) => {
             res.sendFile(path.join(distDir, 'index.html'));

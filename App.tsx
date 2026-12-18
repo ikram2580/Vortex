@@ -252,7 +252,7 @@ const App: React.FC = () => {
         }
     };
 
-    // Call Server-Side Gemini AI Signal & Pattern Fusion Endpoint
+    // Call Server-Side Gemini AI Signal & Pattern Fusion Endpoint (gracefully skips on static hosts)
     const requestAiRefinement = useCallback(
         async (
             targetPeriod: string,
@@ -261,11 +261,14 @@ const App: React.FC = () => {
             recoveryActive: boolean,
             consecutiveLosses: number,
             streak: number,
-            recentOutcomes: RecentOutcomeFeedback[]
+            recentOutcomes: RecentOutcomeFeedback[],
+            isManual: boolean = false
         ) => {
             if (draws.length < 6) return;
-            setAiStatus('LOADING');
-            setAiError(null);
+            if (isManual) {
+                setAiStatus('LOADING');
+                setAiError(null);
+            }
 
             try {
                 const res = await fetch('/api/ai/predict', {
@@ -291,16 +294,32 @@ const App: React.FC = () => {
                     })
                 });
 
+                const contentType = res.headers.get('content-type') || '';
                 const rawText = await res.text();
                 let payload: Record<string, unknown> = {};
-                try {
-                    payload = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : {};
-                } catch {
-                    throw new Error('Quant pattern engine active');
+                if (contentType.includes('application/json') || rawText.trim().startsWith('{')) {
+                    try {
+                        payload = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : {};
+                    } catch {
+                        payload = {};
+                    }
                 }
 
-                if (!res.ok) {
-                    const errMsg = typeof payload.error === 'string' ? payload.error : `AI standby (${res.status})`;
+                // Static hosting (GitHub Pages / vite preview) returns 404/405/HTML; 503 means no server API key set
+                if (!res.ok || Object.keys(payload).length === 0) {
+                    const isStaticOrUnconfigured = res.status === 404 || res.status === 405 || res.status === 503 || !contentType.includes('application/json');
+                    if (isStaticOrUnconfigured && !isManual) {
+                        if (activePeriodRef.current === targetPeriod) {
+                            setAiStatus('IDLE');
+                            setAiError(null);
+                        }
+                        return;
+                    }
+                    const errMsg = typeof payload.error === 'string'
+                        ? payload.error
+                        : isStaticOrUnconfigured
+                        ? 'Triple-Confluence Quant Engine active (no backend AI key needed)'
+                        : `AI standby (${res.status})`;
                     throw new Error(errMsg);
                 }
 
@@ -392,25 +411,51 @@ const App: React.FC = () => {
                 isRecoveryMode,
                 recoveryStep,
                 winStreak,
-                recentOutcomes
+                recentOutcomes,
+                true
             );
         }
     }, [recentDraws, currentPeriod, nextPrediction, isRecoveryMode, recoveryStep, winStreak, historyData, requestAiRefinement]);
 
-    // Same-origin Express proxy fetch with concurrency guard & rolling archive merge (zero CORS errors)
+    // Try Express proxy first; if unavailable (GitHub Pages / vite preview / static ZIP), automatically query direct WinGo feed
     const fetchData = useCallback(async () => {
         if (isFetchingRef.current) return;
         isFetchingRef.current = true;
 
         try {
-            const proxyRes = await fetch(`/api/wingo/history?t=${Date.now()}`, {
-                signal: AbortSignal.timeout(9000)
-            });
-            if (!proxyRes.ok) return;
+            let data: APIResponse | null = null;
 
-            const text = await proxyRes.text();
-            if (!text) return;
-            const data = JSON.parse(text) as APIResponse;
+            // 1. Same-origin Express proxy (/api/wingo/history)
+            try {
+                const proxyRes = await fetch(`/api/wingo/history?t=${Date.now()}`, {
+                    signal: AbortSignal.timeout(6000)
+                });
+                if (proxyRes.ok) {
+                    const text = await proxyRes.text();
+                    if (text && text.trim().startsWith('{')) {
+                        const parsed = JSON.parse(text) as APIResponse;
+                        if (parsed?.data?.list?.length > 0) {
+                            data = parsed;
+                        }
+                    }
+                }
+            } catch {
+                // Fall back to direct feed below
+            }
+
+            // 2. Direct WinGo CORS feed fallback for GitHub Pages / static hosting / standalone ZIP builds
+            if (!data) {
+                const directRes = await fetch(
+                    `https://draw.ar-lottery01.com/WinGo/WinGo_1M/GetHistoryIssuePage.json?ts=${Date.now()}`,
+                    { signal: AbortSignal.timeout(8000) }
+                );
+                if (directRes.ok) {
+                    const text = await directRes.text();
+                    if (text && text.trim().startsWith('{')) {
+                        data = JSON.parse(text) as APIResponse;
+                    }
+                }
+            }
 
             if (data?.data?.list && data.data.list.length > 0) {
                 const mergedDraws = mergeDrawLists(data.data.list, drawArchiveRef.current);
